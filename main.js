@@ -26,6 +26,7 @@ import {
   X,
   LayoutGrid,
 } from "lucide";
+import { variations, freestyle, distinct } from "./variants";
 import { placements } from "./placement";
 import { shapes } from "./shapes";
 import {
@@ -96,7 +97,7 @@ dialog.onclick = (e) => {
 $("guide").onclick = () => {
   open("Make GPS art with Route Ink");
   content.innerHTML =
-    "<p>Search for a place or click the map to move the pin. Choose a distance and shape, or trace a photo.</p><p>Urban follows walking paths. Freestyle draws the exact outline, which can cross obstacles. Check your route before heading out.</p><p>Generate a route, then save it in this browser or download a GPX file for your GPS app.</p>";
+    "<p>Search for a place or click the map to move the pin. Choose a distance and shape, or trace a photo.</p><p>Urban follows walking paths. Freestyle draws the exact outline, which can cross obstacles. Check your route before heading out.</p><p>Compare up to four routes. Open a map to save its route or download a GPX file. Regenerate checks new variations.</p>";
 };
 const home = [47.515, 19.045];
 let point = home,
@@ -116,43 +117,58 @@ const map = L.map("map", {
   maxZoom: 19,
 });
 L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(map);
-const satellite = L.tileLayer(
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  { attribution: "Imagery © Esri" },
-);
+const satelliteUrl =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const webglAvailable = !!document.createElement("canvas").getContext("webgl2");
-let layer;
+let layer,
+  styleIndex = 0;
 function changeLayer(index) {
   if (layer) map.removeLayer(layer);
+  styleIndex = index;
   select("styles", index);
-  if (index === 2) {
-    layer = satellite.addTo(map);
-    return;
+  layer = basemap(map, index);
+}
+function basemap(owner, index) {
+  function imagery() {
+    return L.tileLayer(satelliteUrl, { attribution: "Imagery © Esri" }).addTo(
+      owner,
+    );
+  }
+  if (index === 2) return imagery();
+  if (!webglAvailable) {
+    if (owner === map) {
+      select("styles", 2);
+      styleIndex = 2;
+    }
+    return imagery();
   }
   const streets = maplibreGL({
     style:
       "https://tiles.openfreemap.org/styles/" +
       (index === 0 ? "liberty" : "positron"),
-  });
-  layer = streets;
+  }).addTo(owner);
   function fallback() {
-    if (layer !== streets) return;
-    changeLayer(2);
-    toast("Map unavailable. Showing satellite imagery.");
+    if (!owner.hasLayer(streets)) return;
+    if (owner === map) {
+      changeLayer(2);
+      toast("Map unavailable. Showing satellite imagery.");
+    } else {
+      owner.removeLayer(streets);
+      imagery();
+    }
   }
-  if (!webglAvailable) return fallback();
-  streets.addTo(map);
   const gl = streets.getMaplibreMap();
   let errors = 0;
   gl.on("idle", () => {
     errors = 0;
   });
   gl.on("error", (event) => {
-    if (layer !== streets) return;
+    if (!owner.hasLayer(streets)) return;
     if (!gl.getStyle() || ++errors >= 3) fallback();
     else console.warn(event.error);
   });
   gl.on("webglcontextlost", fallback);
+  return streets;
 }
 const mobile = () => innerWidth <= 720;
 function focusPoint() {
@@ -459,102 +475,232 @@ async function walking(target, signal) {
   const points = data.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
   return evaluate(target, trimSpurs(points), km());
 }
+const versions = $("versions"),
+  grid = $("grid");
+let round = 0,
+  results = [],
+  previous = [],
+  previews = [];
+function disposeMaps() {
+  for (const { mini } of previews) mini.remove();
+  previews = [];
+}
 function cancel() {
   job?.abort();
   job = null;
-  $("generate").innerHTML = '<i data-lucide="wand-sparkles"></i>Generate';
-  icons();
+  disposeMaps();
+  versions.close();
+  results = [];
+  previous = [];
+  grid.replaceChildren();
 }
-$("generate").onclick = async () => {
-  if (job) return cancel();
+function drawTrack(owner, data, small = false) {
+  const lines = L.featureGroup([
+    L.polyline(data.points, { color: "white", weight: small ? 7 : 9 }),
+    L.polyline(data.points, { color: "#7652ff", weight: small ? 4 : 5 }),
+  ]).addTo(owner);
+  L.circleMarker(data.points[0], {
+    color: "white",
+    fillColor: "#fb7043",
+    fillOpacity: 1,
+    radius: small ? 5 : 7,
+  }).addTo(lines);
+  return lines;
+}
+function preview(data, i) {
+  const card = grid.children[i];
+  card.replaceChildren();
+  const node = document.createElement("div");
+  node.className = "mini";
+  node.setAttribute("aria-label", "Map of route " + (i + 1));
+  card.append(node);
+  const openRoute = button(card, format(length(data.points)), () => {
+    versions.close();
+    show(data);
+  });
+  openRoute.className = "openRoute";
+  const badge = document.createElement("b");
+  badge.textContent = i + 1;
+  openRoute.prepend(badge);
+  const action = document.createElement("span");
+  action.textContent = "Open ↗";
+  openRoute.append(action);
+  openRoute.setAttribute(
+    "aria-label",
+    "Open route " + (i + 1) + ", " + format(length(data.points)),
+  );
+  const mini = L.map(node, {
+    zoomSnap: 0,
+    zoomAnimation: false,
+    attributionControl: false,
+    maxZoom: 19,
+    minZoom: 3,
+  });
+  L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(mini);
+  mini.zoomControl.setPosition("topright");
+  const lines = drawTrack(mini, data, true);
+  const frame = () =>
+    mini
+      .invalidateSize()
+      .fitBounds(lines.getBounds(), {
+        paddingTopLeft: [18, 24],
+        paddingBottomRight: [18, 30],
+        animate: false,
+      });
+  frame();
+  basemap(mini, styleIndex);
+  previews.push({ mini, frame });
+}
+function renderResults() {
+  if (!versions.open) return;
+  while (previews.length < results.length)
+    preview(results[previews.length], previews.length);
+}
+function showGrid() {
+  versions.showModal();
+  renderResults();
+  previews.forEach((p) => p.frame());
+}
+window.addEventListener("resize", () => {
+  if (versions.open)
+    requestAnimationFrame(() => previews.forEach((p) => p.frame()));
+});
+$("leave").onclick = cancel;
+versions.oncancel = cancel;
+$("regenerate").onclick = () => {
+  round++;
+  generate();
+};
+$("generate").onclick = () => {
   if (!$("length").reportValidity() || !km()) return;
+  round = 0;
+  generate();
+};
+function waitingCards() {
+  grid.replaceChildren();
+  grid.classList.add("busy");
+  for (let i = 0; i < 4; i++) {
+    const card = document.createElement("article");
+    card.className = "version";
+    const waiting = document.createElement("div");
+    waiting.className = "waiting";
+    waiting.append(
+      document.querySelector("#tiles .active svg").cloneNode(true),
+      "Finding route " + (i + 1) + "…",
+    );
+    card.append(waiting);
+    grid.append(card);
+  }
+}
+async function generate() {
+  job?.abort();
   job = new AbortController();
   const { signal } = job;
   const samples = sample();
-  if (!urban) {
-    cancel();
-    show({
+  disposeMaps();
+  previous = [...previous, ...results.map((r) => r.points)].slice(-16);
+  results = [];
+  waitingCards();
+  $("versionsTitle").textContent = shape + " · " + format(km());
+  const progress = $("progress");
+  progress.textContent = "Checking nearby streets…";
+  if (!versions.open) showGrid();
+  const outlines = variations(samples, point, radius(), round, 4).map(
+    (plan) => ({
       name: shape,
-      points: outline(samples, km(), point, placement === 0),
-      type: "Freestyle outline",
-    });
-    return;
-  }
-  $("generate").textContent = "Checking nearby streets · Cancel";
-  let plans = [];
-  if (placement > 1) {
-    try {
-      plans = await placements(
-        samples,
-        km(),
-        point,
-        radius(),
-        AbortSignal.any([signal, AbortSignal.timeout(6000)]),
-      );
-    } catch {
-      if (signal.aborted) return;
-    }
-  }
-  if (signal.aborted) return;
-  if (!plans.length) plans = [{ samples, scale: 0.82, origin: point }];
-  plans = plans.slice(0, [1, 1, 3, 5][placement]);
-  let best, closest;
-  for (let i = 0; i < plans.length; i++) {
-    const plan = plans[i];
-    $("generate").textContent =
-      "Checking route " + (i + 1) + "/" + plans.length + " · Cancel";
-    if (i) await new Promise((resolve) => setTimeout(resolve, 1100));
-    if (signal.aborted) return;
-    const target = outline(
-      plan.samples,
-      km() * plan.scale,
-      plan.origin,
-      placement === 0,
-    );
-    try {
-      const candidate = await walking(target, signal);
-      if (!candidate) continue;
-      if (!closest || candidate.score < closest.score)
-        closest = { ...candidate, plan };
-      if (candidate.valid && (!best || candidate.score < best.score))
-        best = { ...candidate, target };
-      if (best?.score < 0.027) break;
-    } catch {
-      if (signal.aborted) return;
-    }
-    if (i === plans.length - 1 && !best && closest && !plan.refined) {
-      const adjusted = (closest.plan.scale * km()) / length(closest.points);
-      if (adjusted > 0.55 && adjusted < 1)
-        plans.push({ ...closest.plan, scale: adjusted, refined: true });
-    }
-  }
-  if (signal.aborted) return;
-  cancel();
-  if (best) {
-    show({
-      name: shape,
-      points: best.points,
-      target: best.target,
-      type: "Walking route",
-    });
-    return;
-  }
-  open(closest ? "No close match for " + shape : "Walking routes unavailable");
-  const message = document.createElement("p");
-  message.textContent = closest
-    ? "The routes we checked missed the shape or distance. Try a longer route or move the pin."
-    : "Try another location or check your connection.";
-  content.append(message);
-  button(content, "Edit settings", () => dialog.close()).className = "primary";
-  button(content, "Preview freestyle outline", () => {
-    dialog.close();
-    show({
-      name: shape,
-      points: outline(samples, km(), point, placement === 0),
+      points: freestyle(plan, km(), placement === 0),
       type: "Freestyle outline only. May cross obstacles.",
+    }),
+  );
+  if (!urban) {
+    results = outlines;
+  } else {
+    let plans = [];
+    if (placement > 1) {
+      try {
+        plans = await placements(
+          samples,
+          km(),
+          point,
+          radius(),
+          AbortSignal.any([signal, AbortSignal.timeout(6000)]),
+          round,
+        );
+      } catch {
+        if (signal.aborted) return;
+      }
+    }
+    if (signal.aborted) return;
+    const maxAttempts = 16;
+    if (plans.length < maxAttempts)
+      plans.push(...variations(samples, point, radius(), round, maxAttempts));
+    let failures = 0;
+    for (let i = 0; i < maxAttempts && results.length < 4; i++) {
+      const plan = plans[i];
+      progress.textContent =
+        results.length + " of 4 ready · Checking route " + (i + 1);
+      if (i) await new Promise((resolve) => setTimeout(resolve, 1100));
+      if (signal.aborted) return;
+      const target = outline(
+        plan.samples,
+        km() * plan.scale,
+        plan.origin,
+        placement === 0,
+      );
+      try {
+        const candidate = await walking(target, signal);
+        if (signal.aborted) return;
+        failures = 0;
+        if (!candidate) continue;
+        if (!candidate.valid) {
+          const scale = (plan.scale * km()) / length(candidate.points);
+          if (
+            !plan.refined &&
+            candidate.score < 0.055 &&
+            scale > 0.6 &&
+            scale < 1 &&
+            Math.abs(scale - plan.scale) > 0.07
+          )
+            plans.splice(i + 1, 0, { ...plan, scale, refined: true });
+          continue;
+        }
+        if (
+          !distinct(
+            candidate.points,
+            [...previous, ...results.map((r) => r.points)],
+            km(),
+          )
+        )
+          continue;
+        results.push({
+          name: shape,
+          points: candidate.points,
+          target,
+          type: "Walking route",
+        });
+        renderResults();
+      } catch {
+        if (signal.aborted) return;
+        if (++failures >= 3) break;
+      }
+    }
+  }
+  if (signal.aborted) return;
+  job = null;
+  renderResults();
+  grid.classList.remove("busy");
+  progress.textContent = urban
+    ? results.length + " of 4 walking routes found"
+    : "4 freestyle outlines · May cross obstacles";
+  for (let i = results.length; i < 4; i++) {
+    const waiting = grid.children[i].firstChild;
+    waiting.lastChild.textContent = "No close walking match";
+    button(waiting, "Preview freestyle", () => {
+      versions.close();
+      show(outlines[i]);
     });
-  }).style.margin = "16px auto 4px";
-};
+  }
+}
 function fit() {
   const bottom = document.querySelector("aside").getBoundingClientRect();
   map.fitBounds(track.getBounds(), {
@@ -568,16 +714,8 @@ function fit() {
 function show(data) {
   route = data;
   pin.remove();
-  track = L.featureGroup([
-    L.polyline(route.points, { color: "white", weight: 9 }),
-    L.polyline(route.points, { color: "#7652ff", weight: 5 }),
-  ]).addTo(map);
-  L.circleMarker(route.points[0], {
-    color: "white",
-    fillColor: "#fb7043",
-    fillOpacity: 1,
-    radius: 7,
-  }).addTo(track);
+  track = drawTrack(map, route);
+  $("back").lastChild.textContent = grid.children.length ? "Results" : "Edit";
   for (const id of ["options", "palette", "panel"]) $(id).hidden = true;
   $("result").hidden = false;
   $("summary").textContent = route.name + " · " + format(length(route.points));
@@ -608,8 +746,8 @@ function show(data) {
   fit();
   position();
 }
-function edit(recenter = true) {
-  cancel();
+function edit(recenter = true, keepGrid = false) {
+  if (!keepGrid) cancel();
   if (!route) return;
   map.removeLayer(track);
   route = null;
@@ -618,7 +756,11 @@ function edit(recenter = true) {
   for (const id of ["options", "palette", "panel"]) $(id).hidden = false;
   if (recenter) center();
 }
-$("back").onclick = () => edit();
+$("back").onclick = () => {
+  if (!grid.children.length) return edit();
+  edit(true, true);
+  showGrid();
+};
 $("download").onclick = () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(

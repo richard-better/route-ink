@@ -103,7 +103,7 @@ async function streetGrid(left, top, signal) {
     cachedGrid = { left, top, grid };
   return grid;
 }
-export async function placements(samples, km, point, limit, signal) {
+export async function placements(samples, km, point, limit, signal, round = 0) {
   const [px, py] = project(point);
   const left = Math.round(px / cells) - 2,
     top = Math.round(py / cells) - 2;
@@ -131,8 +131,12 @@ export async function placements(samples, km, point, limit, signal) {
           return dx + dy * side;
         });
       margin += 2;
-      for (let y = margin; y < side - margin; y += 5)
-        for (let x = margin; x < side - margin; x += 5) {
+      for (
+        let y = margin + (Math.floor(round / 5) % 5);
+        y < side - margin;
+        y += 5
+      )
+        for (let x = margin + (round % 5); x < side - margin; x += 5) {
           const away = Math.hypot(x - centerX, y - centerY) * cellKm;
           if (away > limit) continue;
           let error = 0;
@@ -158,7 +162,7 @@ export async function placements(samples, km, point, limit, signal) {
   for (const c of choices) {
     if (selected.every((s) => Math.hypot(s.x - c.x, s.y - c.y) * cellKm > 0.45))
       selected.push(c);
-    if (selected.length === 5) break;
+    if (selected.length === 18) break;
   }
   return selected.map((c) => ({
     samples: c.rotated,

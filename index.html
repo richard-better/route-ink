@@ -120,6 +120,19 @@
       </div>
       <div id="content"></div>
     </dialog>
+    <dialog id="versions" aria-labelledby="versionsTitle">
+      <header>
+        <button id="leave"><i data-lucide="arrow-left"></i>Edit</button>
+        <div>
+          <strong id="versionsTitle"></strong>
+          <div id="progress" role="status"></div>
+        </div>
+        <button id="regenerate" class="primary">
+          <i data-lucide="rotate-ccw"></i>Regenerate
+        </button>
+      </header>
+      <div id="grid"></div>
+    </dialog>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="/main.js"></script>
   </body>
