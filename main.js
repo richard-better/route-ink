@@ -116,14 +116,6 @@ const map = L.map("map", {
   maxZoom: 19,
 });
 L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(map);
-const osm =
-  '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-const light = L.tileLayer(
-  "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-  {
-    attribution: osm + ' © <a href="https://carto.com/attributions">CARTO</a>',
-  },
-);
 const satellite = L.tileLayer(
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
   { attribution: "Imagery © Esri" },
@@ -133,18 +125,20 @@ let layer;
 function changeLayer(index) {
   if (layer) map.removeLayer(layer);
   select("styles", index);
-  if (index !== 0) {
-    layer = (index === 1 ? light : satellite).addTo(map);
+  if (index === 2) {
+    layer = satellite.addTo(map);
     return;
   }
   const streets = maplibreGL({
-    style: "https://tiles.openfreemap.org/styles/liberty",
+    style:
+      "https://tiles.openfreemap.org/styles/" +
+      (index === 0 ? "liberty" : "positron"),
   });
   layer = streets;
   function fallback() {
     if (layer !== streets) return;
-    changeLayer(1);
-    toast("Street map unavailable. Showing the light map.");
+    changeLayer(2);
+    toast("Map unavailable. Showing satellite imagery.");
   }
   if (!webglAvailable) return fallback();
   streets.addTo(map);
