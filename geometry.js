@@ -43,7 +43,7 @@ export function gpx(points) {
 }
 
 // Keep turns even when they fall between evenly spaced waypoints.
-export function waypoints(path) {
+export function waypoints(path, maxGap = 9) {
   const result = [path[0]];
   const tolerance = length(path) * 0.003;
   function split(a, b) {
@@ -59,7 +59,7 @@ export function waypoints(path) {
         corner = i;
       }
     }
-    if (max > tolerance || b - a > 9) {
+    if (max > tolerance || b - a > maxGap) {
       const mid = max > tolerance ? corner : Math.floor((a + b) / 2);
       split(a, mid);
       split(mid, b);
@@ -98,7 +98,7 @@ function resample(path, count) {
   result.push(path.at(-1));
   return result;
 }
-export function evaluate(target, points, km) {
+export function evaluate(target, points, km, trail = false) {
   if (points.length < 2 || length(points) < 0.05) return null;
   const expected = resample(target, 161),
     actual = resample(points, 161);
@@ -125,8 +125,8 @@ export function evaluate(target, points, km) {
     peak = Math.max(...errors);
   const closed = distance(target[0], target.at(-1)) < 0.001;
   const valid =
-    mean < 0.024 &&
-    peak < 0.085 &&
+    mean < (trail ? 0.037 : 0.024) &&
+    peak < (trail ? 0.18 : 0.085) &&
     sizeError < 0.1 &&
     (!closed || distance(points[0], points.at(-1)) < 0.01);
   return { valid, score: mean + peak * 0.25 + sizeError * 0.08, points };

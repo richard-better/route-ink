@@ -27,7 +27,7 @@ import {
   LayoutGrid,
 } from "lucide";
 import { variations, freestyle, distinct } from "./variants";
-import { placements } from "./placement";
+import { placements, trailShare } from "./placement";
 import { shapes } from "./shapes";
 import {
   outline,
@@ -97,12 +97,12 @@ dialog.onclick = (e) => {
 $("guide").onclick = () => {
   open("Make GPS art with Route Ink");
   content.innerHTML =
-    "<p>Search for a place or click the map to move the pin. Choose a distance and shape, or trace a photo.</p><p>Urban follows walking paths. Freestyle draws the exact outline, which can cross obstacles. Check your route before heading out.</p><p>Compare up to four routes. Open a map to save its route or download a GPX file. Regenerate checks new variations.</p>";
+    "<p>Search for a place or click the map to move the pin. Choose a distance and shape, or trace a photo.</p><p>Urban follows walking paths. Trail favors unpaved paths and tracks. Trail percentages estimate how much of a route runs near mapped trails. Freestyle draws the exact outline, which can cross obstacles. Check your route before heading out.</p><p>Compare up to four routes. Open a map to save its route or download a GPX file. Regenerate checks new variations.</p>";
 };
 const home = [47.515, 19.045];
 let point = home,
   placement = 3,
-  urban = true,
+  mode = "Urban",
   miles = false,
   shape = "Heart",
   route,
@@ -316,9 +316,14 @@ function update() {
     "Look for a route within 5 km of the pin.",
     "Check nearby streets for the closest shape match.",
   ][placement];
-  $("note").textContent = urban
-    ? "Walking routes must match the shape and stay within 10% of the distance."
-    : "Freestyle follows the outline, even across obstacles.";
+  if (mode === "Trail" && placement === 3)
+    $("caption").textContent = "Favor nearby tracks and unpaved paths.";
+  $("note").textContent =
+    mode === "Trail"
+      ? "Trail allows looser shapes and some road running. Trail share is estimated."
+      : mode === "Urban"
+        ? "Walking routes must match the shape and stay within 10% of the distance."
+        : "Freestyle follows the outline, even across obstacles.";
 }
 function group(id, fn) {
   Array.from($(id).children).forEach(
@@ -335,7 +340,7 @@ group("placement", (i) => {
   placement = i;
   center();
 });
-group("mode", (i) => (urban = !i));
+group("mode", (i) => (mode = ["Urban", "Trail", "Freestyle"][i]));
 group("units", (i) => {
   const n = km();
   miles = !!i;
@@ -460,7 +465,7 @@ function sample() {
   });
 }
 async function walking(target, signal) {
-  const coords = waypoints(target)
+  const coords = waypoints(target, mode === "Trail" ? 18 : 9)
     .map(([lat, lon]) => lon.toFixed(6) + "," + lat.toFixed(6))
     .join(";");
   const url =
@@ -473,7 +478,7 @@ async function walking(target, signal) {
   const data = await response.json();
   if (!data.routes?.length) throw Error("No route");
   const points = data.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
-  return evaluate(target, trimSpurs(points), km());
+  return evaluate(target, trimSpurs(points), km(), mode === "Trail");
 }
 const versions = $("versions"),
   grid = $("grid");
@@ -522,6 +527,16 @@ function preview(data, i) {
   const badge = document.createElement("b");
   badge.textContent = i + 1;
   openRoute.prepend(badge);
+  if (data.trailPercent != null) {
+    const tag = document.createElement("div");
+    tag.className = "trailTag";
+    tag.textContent =
+      (data.trailPercent < 30 ? "Mixed · " : "") +
+      "~" +
+      data.trailPercent +
+      "% trail";
+    card.append(tag);
+  }
   const action = document.createElement("span");
   action.textContent = "Open ↗";
   openRoute.append(action);
@@ -540,13 +555,11 @@ function preview(data, i) {
   mini.zoomControl.setPosition("topright");
   const lines = drawTrack(mini, data, true);
   const frame = () =>
-    mini
-      .invalidateSize()
-      .fitBounds(lines.getBounds(), {
-        paddingTopLeft: [18, 24],
-        paddingBottomRight: [18, 30],
-        animate: false,
-      });
+    mini.invalidateSize().fitBounds(lines.getBounds(), {
+      paddingTopLeft: [18, 24],
+      paddingBottomRight: [18, 30],
+      animate: false,
+    });
   frame();
   basemap(mini, styleIndex);
   previews.push({ mini, frame });
@@ -597,13 +610,17 @@ async function generate() {
   job = new AbortController();
   const { signal } = job;
   const samples = sample();
+  const trail = mode === "Trail";
   disposeMaps();
   previous = [...previous, ...results.map((r) => r.points)].slice(-16);
   results = [];
   waitingCards();
-  $("versionsTitle").textContent = shape + " · " + format(km());
+  $("versionsTitle").textContent =
+    shape + " · " + format(km()) + (trail ? " · Trail" : "");
   const progress = $("progress");
-  progress.textContent = "Checking nearby streets…";
+  progress.textContent = trail
+    ? "Looking for trails…"
+    : "Checking nearby streets…";
   if (!versions.open) showGrid();
   const outlines = variations(samples, point, radius(), round, 4).map(
     (plan) => ({
@@ -612,28 +629,33 @@ async function generate() {
       type: "Freestyle outline only. May cross obstacles.",
     }),
   );
-  if (!urban) {
+  let missingData = false;
+  if (mode === "Freestyle") {
     results = outlines;
   } else {
-    let plans = [];
-    if (placement > 1) {
+    let plans = [],
+      nearTrail;
+    if (placement > 1 || trail) {
       try {
-        plans = await placements(
+        ({ plans, nearTrail } = await placements(
           samples,
           km(),
           point,
           radius(),
-          AbortSignal.any([signal, AbortSignal.timeout(6000)]),
+          AbortSignal.any([signal, AbortSignal.timeout(trail ? 12000 : 6000)]),
           round,
-        );
+          trail,
+        ));
       } catch {
         if (signal.aborted) return;
       }
     }
     if (signal.aborted) return;
-    const maxAttempts = 16;
+    missingData = trail && !nearTrail;
+    const maxAttempts = missingData ? 0 : 16;
     if (plans.length < maxAttempts)
       plans.push(...variations(samples, point, radius(), round, maxAttempts));
+    const mixed = [];
     let failures = 0;
     for (let i = 0; i < maxAttempts && results.length < 4; i++) {
       const plan = plans[i];
@@ -652,13 +674,15 @@ async function generate() {
         if (signal.aborted) return;
         failures = 0;
         if (!candidate) continue;
+        const share = trail ? trailShare(candidate.points, nearTrail) : 0;
+        if (trail && share < 0.1) continue;
         if (!candidate.valid) {
           const scale = (plan.scale * km()) / length(candidate.points);
           if (
             !plan.refined &&
-            candidate.score < 0.055 &&
+            candidate.score < (trail ? 0.095 : 0.055) &&
             scale > 0.6 &&
-            scale < 1 &&
+            scale < (trail ? 1.12 : 1) &&
             Math.abs(scale - plan.scale) > 0.07
           )
             plans.splice(i + 1, 0, { ...plan, scale, refined: true });
@@ -672,29 +696,59 @@ async function generate() {
           )
         )
           continue;
-        results.push({
+        const match = {
           name: shape,
           points: candidate.points,
           target,
-          type: "Walking route",
-        });
+          type: trail
+            ? "~" + Math.round(share * 100) + "% trail · Estimated"
+            : "Walking route",
+          trailPercent: trail ? Math.round(share * 100) : undefined,
+        };
+        if (trail && share < 0.3) {
+          mixed.push(match);
+          continue;
+        }
+        results.push(match);
         renderResults();
       } catch {
         if (signal.aborted) return;
-        if (++failures >= 3) break;
+        if (++failures >= 3) {
+          missingData = true;
+          break;
+        }
       }
+    }
+    for (const option of mixed.sort(
+      (a, b) => b.trailPercent - a.trailPercent,
+    )) {
+      if (results.length === 4) break;
+      if (
+        distinct(
+          option.points,
+          results.map((r) => r.points),
+          km(),
+        )
+      )
+        results.push(option);
     }
   }
   if (signal.aborted) return;
   job = null;
   renderResults();
   grid.classList.remove("busy");
-  progress.textContent = urban
-    ? results.length + " of 4 walking routes found"
-    : "4 freestyle outlines · May cross obstacles";
+  progress.textContent = trail
+    ? results.length + " of 4 routes · Estimated trail share"
+    : mode === "Urban"
+      ? results.length + " of 4 walking routes found"
+      : "4 freestyle outlines · May cross obstacles";
   for (let i = results.length; i < 4; i++) {
     const waiting = grid.children[i].firstChild;
-    waiting.lastChild.textContent = "No close walking match";
+    waiting.lastChild.textContent = missingData
+      ? "Route data unavailable. Try again."
+      : trail
+        ? "No trail match. Try a pin near trails."
+        : "No close walking match";
     button(waiting, "Preview freestyle", () => {
       versions.close();
       show(outlines[i]);
