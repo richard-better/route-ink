@@ -26,8 +26,16 @@ import {
   X,
   LayoutGrid,
 } from "lucide";
+import { placements } from "./placement";
 import { shapes } from "./shapes";
-import { outline, length, distance, gpx } from "./geometry";
+import {
+  outline,
+  length,
+  evaluate,
+  trimSpurs,
+  waypoints,
+  gpx,
+} from "./geometry";
 
 const $ = (id) => document.getElementById(id);
 const icons = () =>
@@ -296,10 +304,10 @@ function update() {
     "Click the map to set the starting point.",
     "Center the shape on the pin.",
     "Look for a route within 5 km of the pin.",
-    "Optimal routes in your neighbourhood, within 30 km.",
+    "Check nearby streets for the closest shape match.",
   ][placement];
   $("note").textContent = urban
-    ? "The minimum suggested length for this shape is " + format(10) + "."
+    ? "Walking routes must match the shape and stay within 10% of the distance."
     : "Freestyle follows the outline, even across obstacles.";
 }
 function group(id, fn) {
@@ -442,8 +450,7 @@ function sample() {
   });
 }
 async function walking(target, signal) {
-  const coords = target
-    .filter((_, i) => i % 10 === 0)
+  const coords = waypoints(target)
     .map(([lat, lon]) => lon.toFixed(6) + "," + lat.toFixed(6))
     .join(";");
   const url =
@@ -456,15 +463,7 @@ async function walking(target, signal) {
   const data = await response.json();
   if (!data.routes?.length) throw Error("No route");
   const points = data.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
-  const size = length(points);
-  if (size < 0.05) throw Error("Too short");
-  const error = target
-    .filter((_, i) => i % 5 === 0)
-    .reduce(
-      (sum, p) => sum + Math.min(...points.map((q) => distance(p, q))),
-      0,
-    );
-  return { points, score: error * 0.25 + Math.abs(size - km()) };
+  return evaluate(target, trimSpurs(points), km());
 }
 function cancel() {
   job?.abort();
@@ -478,44 +477,89 @@ $("generate").onclick = async () => {
   job = new AbortController();
   const { signal } = job;
   const samples = sample();
-  let best;
-  const count = urban ? [1, 1, 2, 3][placement] : 0;
-  for (let i = 0; i < count + (placement === 3 ? 1 : 0); i++) {
-    const refine = i === count;
-    if (refine && (!best || Math.abs(length(best.points) - km()) < km() * 0.05))
-      break;
-    $("generate").textContent =
-      (refine
-        ? "Adjusting distance"
-        : "Finding walking route " + (i + 1) + "/" + count) + " · Cancel";
-    if (i) await new Promise((resolve) => setTimeout(resolve, 1100));
-    if (signal.aborted) return;
-    const origin = refine
-      ? best.origin
-      : [point[0] + [0, -0.013, 0.028][i], point[1] + [0, 0.027, -0.04][i]];
+  if (!urban) {
+    cancel();
+    show({
+      name: shape,
+      points: outline(samples, km(), point, placement === 0),
+      type: "Freestyle outline",
+    });
+    return;
+  }
+  $("generate").textContent = "Checking nearby streets · Cancel";
+  let plans = [];
+  if (placement > 1) {
     try {
-      const scale = refine ? km() / length(best.points) : 1;
-      const candidate = await walking(
-        outline(samples, km() * 0.82 * scale, origin, placement === 0),
-        signal,
+      plans = await placements(
+        samples,
+        km(),
+        point,
+        radius(),
+        AbortSignal.any([signal, AbortSignal.timeout(6000)]),
       );
-      candidate.origin = origin;
-      if (!best || candidate.score < best.score) best = candidate;
     } catch {
       if (signal.aborted) return;
     }
   }
   if (signal.aborted) return;
+  if (!plans.length) plans = [{ samples, scale: 0.82, origin: point }];
+  plans = plans.slice(0, [1, 1, 3, 5][placement]);
+  let best, closest;
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    $("generate").textContent =
+      "Checking route " + (i + 1) + "/" + plans.length + " · Cancel";
+    if (i) await new Promise((resolve) => setTimeout(resolve, 1100));
+    if (signal.aborted) return;
+    const target = outline(
+      plan.samples,
+      km() * plan.scale,
+      plan.origin,
+      placement === 0,
+    );
+    try {
+      const candidate = await walking(target, signal);
+      if (!candidate) continue;
+      if (!closest || candidate.score < closest.score)
+        closest = { ...candidate, plan };
+      if (candidate.valid && (!best || candidate.score < best.score))
+        best = { ...candidate, target };
+      if (best?.score < 0.027) break;
+    } catch {
+      if (signal.aborted) return;
+    }
+    if (i === plans.length - 1 && !best && closest && !plan.refined) {
+      const adjusted = (closest.plan.scale * km()) / length(closest.points);
+      if (adjusted > 0.55 && adjusted < 1)
+        plans.push({ ...closest.plan, scale: adjusted, refined: true });
+    }
+  }
+  if (signal.aborted) return;
   cancel();
-  show({
-    name: shape,
-    points: best?.points ?? outline(samples, km(), point, placement === 0),
-    type: best
-      ? "Walking route"
-      : urban
-        ? "Routing unavailable. Freestyle outline only"
-        : "Freestyle outline",
-  });
+  if (best) {
+    show({
+      name: shape,
+      points: best.points,
+      target: best.target,
+      type: "Walking route",
+    });
+    return;
+  }
+  open(closest ? "No close match for " + shape : "Walking routes unavailable");
+  const message = document.createElement("p");
+  message.textContent = closest
+    ? "The routes we checked missed the shape or distance. Try a longer route or move the pin."
+    : "Try another location or check your connection.";
+  content.append(message);
+  button(content, "Edit settings", () => dialog.close()).className = "primary";
+  button(content, "Preview freestyle outline", () => {
+    dialog.close();
+    show({
+      name: shape,
+      points: outline(samples, km(), point, placement === 0),
+      type: "Freestyle outline only. May cross obstacles.",
+    });
+  }).style.margin = "16px auto 4px";
 };
 function fit() {
   const bottom = document.querySelector("aside").getBoundingClientRect();
@@ -544,6 +588,27 @@ function show(data) {
   $("result").hidden = false;
   $("summary").textContent = route.name + " · " + format(length(route.points));
   $("details").textContent = route.type;
+  const compare = $("compare");
+  compare.hidden = !route.target;
+  compare.setAttribute("aria-pressed", "false");
+  compare.textContent = "Show original shape";
+  compare.onclick = null;
+  if (route.target) {
+    const guide = L.polyline(route.target, {
+      color: "#dc481a",
+      weight: 3,
+      dashArray: "7 6",
+      interactive: false,
+    });
+    compare.onclick = () => {
+      if (track.hasLayer(guide)) track.removeLayer(guide);
+      else track.addLayer(guide);
+      compare.setAttribute("aria-pressed", track.hasLayer(guide));
+      compare.textContent = track.hasLayer(guide)
+        ? "Hide original shape"
+        : "Show original shape";
+    };
+  }
   $("save").disabled = false;
   $("save").lastChild.textContent = "Save";
   fit();

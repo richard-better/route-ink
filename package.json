@@ -9,10 +9,12 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
+    "@mapbox/vector-tile": "^2.0.5",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "leaflet": "^1.9.4",
     "lucide": "^1.90.0",
-    "maplibre-gl": "^5.24.1"
+    "maplibre-gl": "^5.24.1",
+    "pbf": "^4.0.2"
   },
   "devDependencies": {
     "prettier": "^3.10.2",
