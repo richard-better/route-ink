@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Route Ink | GPS art planner</title>
+  </head>
+  <body>
+    <main id="map" aria-label="Route map"></main>
+    <div id="shade">
+      <div id="radius"><b id="hint">Ready? Press Generate</b></div>
+    </div>
+    <div class="account">
+      <button id="saved" class="round" title="Saved routes">
+        <i data-lucide="circle-user-round"></i></button
+      ><button id="guide">How it works</button>
+    </div>
+    <form id="search">
+      <input
+        id="query"
+        placeholder="Search location"
+        aria-label="Search location"
+        autocomplete="off"
+        required
+      /><button title="Search"><i data-lucide="search"></i></button>
+      <div id="matches" hidden></div>
+    </form>
+    <nav>
+      <button class="round" id="locate" title="My location">
+        <i data-lucide="locate-fixed"></i></button
+      ><button class="round" id="layers" title="Map layers">
+        <i data-lucide="layers"></i>
+      </button>
+      <section id="styles" hidden>
+        <button>Street</button><button>Light</button><button>Satellite</button>
+      </section>
+      <div class="zoom">
+        <button id="plus" title="Zoom in">+</button
+        ><button id="minus" title="Zoom out">−</button>
+      </div>
+    </nav>
+    <aside>
+      <div id="options">
+        <section id="distance">
+          <label
+            >Route length
+            <div>
+              <input
+                type="number"
+                id="length"
+                min="0.5"
+                max="200"
+                step="any"
+                value="10"
+              /><span id="unit">km</span
+              ><button id="presets" title="Choose distance">
+                <i data-lucide="chevron-down"></i>
+              </button></div
+          ></label>
+          <div id="units">
+            <button class="active">km</button><button>mi</button>
+          </div>
+          <section id="choices" hidden></section>
+        </section>
+        <section id="mode">
+          <button class="active">Urban</button><button>Freestyle</button>
+        </section>
+      </div>
+      <section id="palette">
+        <div id="tiles"></div>
+        <button id="custom">
+          <span><i data-lucide="pencil-line"></i></span>Draw your own
+          shape<small>from a sketch or photo</small>
+        </button>
+      </section>
+      <section id="panel">
+        <div id="settings">
+          <div class="scale">
+            <i data-lucide="zap"></i>Faster
+            <hr />
+            Smarter<i data-lucide="sparkles"></i>
+          </div>
+          <div id="placement">
+            <button><i data-lucide="map-pin"></i>Manual</button
+            ><button><i data-lucide="circle-dot"></i>Here</button
+            ><button><i data-lucide="scan"></i>Around here</button
+            ><button class="active">
+              <i data-lucide="scan-search"></i>Best nearby
+            </button>
+          </div>
+          <div id="caption"></div>
+        </div>
+        <p id="note"></p>
+        <button class="primary" id="generate">
+          <i data-lucide="wand-sparkles"></i>Generate
+        </button>
+      </section>
+      <section id="result" hidden>
+        <div class="row">
+          <button id="back"><i data-lucide="arrow-left"></i>Edit</button
+          ><strong id="summary"></strong
+          ><button id="save"><i data-lucide="bookmark"></i>Save</button>
+        </div>
+        <p id="details"></p>
+        <button class="primary" id="download">
+          <i data-lucide="download"></i>Download GPX
+        </button>
+      </section>
+    </aside>
+    <button id="reset" class="round" title="Reset map">
+      <i data-lucide="rotate-ccw"></i>
+    </button>
+    <dialog>
+      <div class="row">
+        <strong id="title"></strong
+        ><button id="close" title="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
