@@ -1,4 +1,6 @@
 import L from "leaflet";
+import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "leaflet/dist/leaflet.css";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -108,19 +110,48 @@ const map = L.map("map", {
 L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(map);
 const osm =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-const layers = [
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: osm,
-  }),
-  L.tileLayer("https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", {
-    attribution: osm + " © CARTO",
-  }),
-  L.tileLayer(
-    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    { attribution: "Imagery © Esri" },
-  ),
-];
-let layer = layers[0].addTo(map);
+const light = L.tileLayer(
+  "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+  {
+    attribution: osm + ' © <a href="https://carto.com/attributions">CARTO</a>',
+  },
+);
+const satellite = L.tileLayer(
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  { attribution: "Imagery © Esri" },
+);
+const webglAvailable = !!document.createElement("canvas").getContext("webgl2");
+let layer;
+function changeLayer(index) {
+  if (layer) map.removeLayer(layer);
+  select("styles", index);
+  if (index !== 0) {
+    layer = (index === 1 ? light : satellite).addTo(map);
+    return;
+  }
+  const streets = maplibreGL({
+    style: "https://tiles.openfreemap.org/styles/liberty",
+  });
+  layer = streets;
+  function fallback() {
+    if (layer !== streets) return;
+    changeLayer(1);
+    toast("Street map unavailable. Showing the light map.");
+  }
+  if (!webglAvailable) return fallback();
+  streets.addTo(map);
+  const gl = streets.getMaplibreMap();
+  let errors = 0;
+  gl.on("idle", () => {
+    errors = 0;
+  });
+  gl.on("error", (event) => {
+    if (layer !== streets) return;
+    if (!gl.getStyle() || ++errors >= 3) fallback();
+    else console.warn(event.error);
+  });
+  gl.on("webglcontextlost", fallback);
+}
 const mobile = () => innerWidth <= 720;
 function focusPoint() {
   const p = map.getSize();
@@ -170,6 +201,7 @@ function center() {
   position();
 }
 center();
+changeLayer(0);
 const pin = L.marker(point, {
   draggable: true,
   icon: L.divIcon({
@@ -198,13 +230,11 @@ $("layers").onclick = () => ($("styles").hidden = !$("styles").hidden);
 Array.from($("styles").children).forEach(
   (b, i) =>
     (b.onclick = () => {
-      map.removeLayer(layer);
-      layer = layers[i].addTo(map);
+      changeLayer(i);
       $("styles").hidden = true;
-      select("styles", i);
     }),
 );
-select("styles", 0);
+
 $("locate").onclick = () =>
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => move(L.latLng(coords.latitude, coords.longitude)),

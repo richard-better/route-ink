@@ -9,8 +9,10 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
+    "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "leaflet": "^1.9.4",
-    "lucide": "^1.90.0"
+    "lucide": "^1.90.0",
+    "maplibre-gl": "^5.24.1"
   },
   "devDependencies": {
     "prettier": "^3.10.2",
