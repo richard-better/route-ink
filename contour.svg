@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 104" fill="none" stroke="#baf67c" stroke-width=".8">
+  <defs>
+    <path id="ridge" d="M-50 150 Q25 60 49 63 C117 72 49 -6 140 -7 S219 -31 245 -63"/>
+    <g id="band">
+      <use href="#ridge"/>
+      <use href="#ridge" x="5" y="5"/>
+      <use href="#ridge" x="10" y="10"/>
+      <use href="#ridge" x="15" y="15"/>
+    </g>
+  </defs>
+  <use href="#band" x="-60" y="-60"/>
+  <use href="#band" x="-40" y="-40"/>
+  <use href="#band" x="-20" y="-20"/>
+  <use href="#band"/>
+  <use href="#band" x="20" y="20"/>
+  <use href="#band" x="40" y="40"/>
+  <use href="#band" x="60" y="60"/>
+  <use href="#band" x="80" y="80"/>
+  <use href="#band" x="100" y="100"/>
+</svg>

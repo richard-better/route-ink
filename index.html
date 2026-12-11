@@ -3,89 +3,136 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#12201d" />
+    <meta
+      name="description"
+      content="Turn a shape or sketch into GPS art. Compare walking and trail routes on a map and download GPX tracks."
+    />
+    <link rel="icon" type="image/svg+xml" href="./mark.svg?inline" />
     <title>Route Ink | GPS art planner</title>
   </head>
   <body>
     <main id="map" aria-label="Route map"></main>
     <div id="shade">
-      <div id="radius"><b id="hint">Ready? Press Generate</b></div>
-    </div>
-    <div class="account">
-      <button id="saved" class="round" title="Saved routes">
-        <i data-lucide="circle-user-round"></i></button
-      ><button id="guide">How it works</button>
+      <div id="radius">
+        <b id="hint">30 km radius</b>
+        <div id="ticks"></div>
+      </div>
     </div>
     <form id="search">
+      <button title="Search"><i data-lucide="search"></i></button>
       <input
         id="query"
-        placeholder="Search location"
+        placeholder="Search a city or place"
         aria-label="Search location"
         autocomplete="off"
         required
-      /><button title="Search"><i data-lucide="search"></i></button>
+      />
+      <kbd>/</kbd>
       <div id="matches" hidden></div>
     </form>
+    <button id="saved" title="Saved routes">
+      <i data-lucide="bookmark"></i><span>Saved routes</span>
+    </button>
     <nav>
-      <button class="round" id="locate" title="My location">
-        <i data-lucide="locate-fixed"></i></button
-      ><button class="round" id="layers" title="Map layers">
+      <button id="locate" title="My location">
+        <i data-lucide="locate-fixed"></i>
+      </button>
+      <button id="layers" title="Map layers">
         <i data-lucide="layers"></i>
       </button>
       <section id="styles" hidden>
-        <button>Street</button><button>Light</button><button>Satellite</button>
+        <button>Night</button><button>Light</button><button>Satellite</button>
       </section>
       <div class="zoom">
         <button id="plus" title="Zoom in">+</button
         ><button id="minus" title="Zoom out">−</button>
       </div>
+      <button id="reset" title="Reset map to Budapest">
+        <i data-lucide="rotate-ccw"></i>
+      </button>
     </nav>
+    <button id="coords" title="Center on the pin">
+      <i data-lucide="crosshair"></i><span></span>
+    </button>
     <aside>
+      <header class="brand">
+        <svg viewBox="0 0 42 38" aria-hidden="true">
+          <path
+            d="M5 29 18 7q2-3 5 0l11 18q3 6-4 6H18q-5 0-3-5L27 8"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="4"
+            stroke-linecap="round"
+          />
+          <circle cx="5" cy="29" r="4" fill="currentColor" />
+        </svg>
+        <h1>Route<span>Ink</span></h1>
+        <button id="guide" title="How it works">
+          <i data-lucide="circle-help"></i>
+        </button>
+      </header>
       <div id="options">
+        <section id="mode">
+          <button class="active"><i data-lucide="building-2"></i>Urban</button>
+          <button><i data-lucide="mountain"></i>Trail</button>
+          <button><i data-lucide="pen-tool"></i>Freestyle</button>
+        </section>
         <section id="distance">
-          <label
-            >Route length
-            <div>
-              <input
-                type="number"
-                id="length"
-                min="0.5"
-                max="200"
-                step="any"
-                value="10"
-              /><span id="unit">km</span
-              ><button id="presets" title="Choose distance">
-                <i data-lucide="chevron-down"></i>
-              </button></div
-          ></label>
-          <div id="units">
-            <button class="active">km</button><button>mi</button>
+          <div class="line">
+            <label for="length">Distance</label>
+            <div id="units">
+              <button class="active">km</button><button>mi</button>
+            </div>
+          </div>
+          <div class="measure">
+            <input
+              type="number"
+              id="length"
+              min="0.5"
+              max="200"
+              step="any"
+              value="10"
+              required
+            /><span id="unit">km</span
+            ><button id="presets" title="Choose distance">
+              <i data-lucide="chevron-down"></i></button
+            ><input
+              id="slider"
+              type="range"
+              min="0.5"
+              max="42"
+              step="0.5"
+              value="10"
+              aria-label="Route distance"
+            />
           </div>
           <section id="choices" hidden></section>
         </section>
-        <section id="mode">
-          <button class="active">Urban</button><button>Trail</button
-          ><button>Freestyle</button>
-        </section>
       </div>
       <section id="palette">
+        <div class="line">
+          <h2>Shape <span id="chosen"></span></h2>
+          <button id="browse">
+            All shapes <i data-lucide="layout-grid"></i>
+          </button>
+        </div>
         <div id="tiles"></div>
         <button id="custom">
-          <span><i data-lucide="pencil-line"></i></span>Draw your own
-          shape<small>from a sketch or photo</small>
+          <i data-lucide="pencil-line"></i>Draw or trace a shape
         </button>
       </section>
       <section id="panel">
         <div id="settings">
-          <div class="scale">
-            <i data-lucide="zap"></i>Faster
-            <hr />
-            Smarter<i data-lucide="sparkles"></i>
+          <div class="line">
+            <h2>Placement</h2>
+            <span id="reach"></span>
           </div>
           <div id="placement">
-            <button><i data-lucide="map-pin"></i>Manual</button
-            ><button><i data-lucide="circle-dot"></i>Here</button
-            ><button><i data-lucide="scan"></i>Around here</button
-            ><button class="active">
+            <button><i data-lucide="map-pin"></i>Manual</button>
+            <button><i data-lucide="circle-dot"></i>Here</button>
+            <button><i data-lucide="scan"></i>Around</button>
+            <button class="active">
               <i data-lucide="scan-search"></i>Best nearby
             </button>
           </div>
@@ -93,7 +140,9 @@
         </div>
         <p id="note"></p>
         <button class="primary" id="generate">
-          <i data-lucide="wand-sparkles"></i>Generate
+          <i data-lucide="route"></i>Generate routes<i
+            data-lucide="arrow-up-right"
+          ></i>
         </button>
       </section>
       <section id="result" hidden>
@@ -111,9 +160,6 @@
         </button>
       </section>
     </aside>
-    <button id="reset" class="round" title="Reset map">
-      <i data-lucide="rotate-ccw"></i>
-    </button>
     <dialog>
       <div class="row">
         <strong id="title"></strong

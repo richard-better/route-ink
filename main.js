@@ -4,21 +4,25 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "leaflet/dist/leaflet.css";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
+import { nightStyle } from "./night.js";
 import {
   createIcons,
-  CircleUserRound,
+  CircleHelp,
+  Building2,
+  Mountain,
+  PenTool,
+  Crosshair,
+  Route,
+  ArrowUpRight,
   Search,
   LocateFixed,
   Layers,
   ChevronDown,
   PencilLine,
-  Zap,
-  Sparkles,
   MapPin,
   CircleDot,
   Scan,
   ScanSearch,
-  WandSparkles,
   ArrowLeft,
   Bookmark,
   Download,
@@ -42,19 +46,24 @@ const $ = (id) => document.getElementById(id);
 const icons = () =>
   createIcons({
     icons: {
-      CircleUserRound,
+      CircleHelp,
+      Building2,
+      Mountain,
+      PenTool,
+      Crosshair,
+      Route,
+      ArrowUpRight,
       Search,
       LocateFixed,
       Layers,
       ChevronDown,
       PencilLine,
-      Zap,
-      Sparkles,
+
       MapPin,
       CircleDot,
       Scan,
       ScanSearch,
-      WandSparkles,
+
       ArrowLeft,
       Bookmark,
       Download,
@@ -116,7 +125,7 @@ const map = L.map("map", {
   minZoom: 3,
   maxZoom: 19,
 });
-L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(map);
+L.control.attribution({ prefix: false, position: "bottomright" }).addTo(map);
 const satelliteUrl =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const webglAvailable = !!document.createElement("canvas").getContext("webgl2");
@@ -142,11 +151,7 @@ function basemap(owner, index) {
     }
     return imagery();
   }
-  const streets = maplibreGL({
-    style:
-      "https://tiles.openfreemap.org/styles/" +
-      (index === 0 ? "liberty" : "positron"),
-  }).addTo(owner);
+  const streets = maplibreGL({ style: null }).addTo(owner);
   function fallback() {
     if (!owner.hasLayer(streets)) return;
     if (owner === map) {
@@ -168,16 +173,24 @@ function basemap(owner, index) {
     else console.warn(event.error);
   });
   gl.on("webglcontextlost", fallback);
+  gl.setStyle(
+    "https://tiles.openfreemap.org/styles/" +
+      (index === 0 ? "liberty" : "positron"),
+    index === 0 ? { transformStyle: nightStyle } : {},
+  );
   return streets;
 }
-const mobile = () => innerWidth <= 720;
+const mobile = () => innerWidth <= 760;
+function sidebarWidth() {
+  return document.querySelector("aside").getBoundingClientRect().right + 16;
+}
 function focusPoint() {
   const p = map.getSize();
   return L.point(
-    mobile() ? p.x / 2 : p.x * 0.388,
+    mobile() ? p.x / 2 : (p.x + sidebarWidth() - 56) / 2,
     mobile()
-      ? (document.querySelector("aside").getBoundingClientRect().top + 54) / 2
-      : p.y * 0.526,
+      ? (document.querySelector("aside").getBoundingClientRect().top + 58) / 2
+      : p.y * 0.51,
   );
 }
 function radius() {
@@ -185,6 +198,16 @@ function radius() {
 }
 function position() {
   const target = map.latLngToContainerPoint(point);
+  $("coords").hidden = !!route;
+  $("coords").querySelector("span").textContent = point
+    .map(
+      (v, i) =>
+        Math.abs(v).toFixed(4) +
+        "°" +
+        (i ? (v < 0 ? "W" : "E") : v < 0 ? "S" : "N"),
+    )
+    .join("   ");
+  $("hint").hidden = innerHeight < 680 && mobile();
   const size =
     (((radius() * 1000) / 40075017) * 256 * 2 ** map.getZoom()) /
     Math.cos((point[0] * Math.PI) / 180);
@@ -199,8 +222,12 @@ function position() {
 function center() {
   const { x, y } = focusPoint();
   const r = mobile()
-    ? Math.min(x * 0.92, y - 76)
-    : Math.min(innerHeight * 0.424, x * 0.94);
+    ? Math.min(x * 0.84, y - 77)
+    : Math.min(
+        innerHeight * 0.4,
+        x - sidebarWidth() - 18,
+        innerHeight / 2 - 92,
+      );
   const zoom = Math.min(
     18,
     Math.log2(
@@ -225,10 +252,16 @@ const pin = L.marker(point, {
   icon: L.divIcon({
     className: "marker",
     html: '<div class="pin"></div>',
-    iconSize: [25, 30],
-    iconAnchor: [12, 29],
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
   }),
 }).addTo(map);
+new ResizeObserver(([entry]) => {
+  document.documentElement.style.setProperty(
+    "--sheet",
+    entry.target.offsetHeight + "px",
+  );
+}).observe(document.querySelector("aside"));
 map.on("move zoom", position);
 map.on("resize", () => (route ? fit() : center()));
 function move(latlng, recenter = true) {
@@ -241,7 +274,25 @@ pin.on("dragend", () => move(pin.getLatLng(), false));
 map.on("click", (e) => {
   if (!route) move(e.latlng, false);
 });
-$("reset").onclick = () => move(L.latLng(home));
+$("coords").onclick = center;
+$("reset").onclick = () => {
+  move(L.latLng(home));
+  $("query").value = "";
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    e.key === "/" &&
+    !document.querySelector("dialog[open]") &&
+    !e.target.matches("input") &&
+    !e.metaKey &&
+    !e.ctrlKey
+  ) {
+    e.preventDefault();
+    $("query").focus();
+  }
+  if (e.key === "Escape")
+    for (const id of ["matches", "styles", "choices"]) $(id).hidden = true;
+});
 $("plus").onclick = () => map.zoomIn();
 $("minus").onclick = () => map.zoomOut();
 $("layers").onclick = () => ($("styles").hidden = !$("styles").hidden);
@@ -309,20 +360,45 @@ const factor = () => (miles ? 1.609344 : 1);
 const km = () => Number($("length").value) * factor();
 const format = (n) =>
   Number((n / factor()).toFixed(2)) + " " + $("unit").textContent;
+function measure() {
+  const value = Number($("length").value);
+  if (document.activeElement !== $("slider"))
+    $("slider").max = Math.max(42, Math.ceil(value / 10) * 10);
+  $("slider").value = value;
+  $("slider").style.setProperty(
+    "--fill",
+    (100 * (Number($("slider").value) - 0.5)) / ($("slider").max - 0.5) + "%",
+  );
+  $("length").style.width =
+    Math.max(1.3, $("length").value.length * 0.64) + "em";
+}
+$("slider").oninput = () => {
+  $("length").value = $("slider").value;
+  measure();
+};
 function update() {
+  measure();
+  $("hint").textContent = format(radius()) + " radius";
+  $("reach").textContent = radius()
+    ? format(radius())
+    : placement
+      ? "Centered"
+      : "Start pin";
   $("caption").textContent = [
     "Click the map to set the starting point.",
     "Center the shape on the pin.",
-    "Look for a route within 5 km of the pin.",
-    "Check nearby streets for the closest shape match.",
+    "Look for routes within " + format(5) + " of the pin.",
+    "Find nearby streets that fit your shape.",
   ][placement];
+  if (mode === "Freestyle" && placement > 1)
+    $("caption").textContent = "Place four outlines near the pin.";
   if (mode === "Trail" && placement === 3)
     $("caption").textContent = "Favor nearby tracks and unpaved paths.";
   $("note").textContent =
     mode === "Trail"
-      ? "Trail allows looser shapes and some road running. Trail share is estimated."
+      ? "Looser shapes on paths and roads. Trail share is estimated."
       : mode === "Urban"
-        ? "Walking routes must match the shape and stay within 10% of the distance."
+        ? "Walking routes stay within 10% of your distance."
         : "Freestyle follows the outline, even across obstacles.";
 }
 function group(id, fn) {
@@ -345,16 +421,22 @@ group("units", (i) => {
   const n = km();
   miles = !!i;
   $("unit").textContent = i ? "mi" : "km";
+  $("length").min = (0.5 / factor()).toFixed(2);
+  $("length").max = (200 / factor()).toFixed(2);
   $("length").value = Number((n / factor()).toFixed(2));
 });
 $("presets").onclick = () => ($("choices").hidden = !$("choices").hidden);
 for (const n of [1, 3, 5, 10, 15, 20, 42])
   button($("choices"), n, () => {
     $("length").value = n;
+    measure();
     $("choices").hidden = true;
     cancel();
   });
-$("length").oninput = () => cancel();
+$("length").oninput = () => {
+  measure();
+  cancel();
+};
 function tile(parent, name) {
   const b = button(parent, "", () => {
     cancel();
@@ -364,6 +446,7 @@ function tile(parent, name) {
   });
   b.className = "tile" + (shape === name ? " active" : "");
   b.title = name;
+  b.setAttribute("aria-pressed", shape === name);
   b.setAttribute("aria-label", name);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 40 40");
@@ -375,20 +458,29 @@ function tile(parent, name) {
 function palette() {
   const tiles = $("tiles");
   tiles.replaceChildren();
-  const all = button(tiles, "", () => {
+  $("browse").onclick = () => {
     open("Choose a shape");
     content.className = "gallery";
     Object.keys(shapes).forEach((n) => tile(content, n));
-  });
-  all.className = "tile";
-  all.innerHTML =
-    '<i data-lucide="layout-grid"></i>All ' + Object.keys(shapes).length;
-  const names = Object.keys(shapes).slice(0, 7);
-  if (
-    !names.includes(shape) ||
-    (innerHeight <= 700 && mobile() && names.indexOf(shape) > 2)
-  )
-    names[0] = shape;
+  };
+  $("chosen").textContent = shape;
+  const names = [
+    "Heart",
+    "Star",
+    "Pine",
+    "Bolt",
+    "Moon",
+    "Cat",
+    "Fish",
+    "Butterfly",
+    "House",
+    "Diamond",
+  ];
+  if (!names.includes(shape)) names[0] = shape;
+  else if (names.indexOf(shape) > 4 && mobile()) {
+    const i = names.indexOf(shape);
+    [names[0], names[i]] = [shape, names[0]];
+  }
   names.forEach((n) => tile(tiles, n));
   icons();
 }
@@ -424,7 +516,7 @@ $("custom").onclick = () => {
     ctx.clearRect(0, 0, 640, 640);
     ctx.beginPath();
     ctx.lineWidth = 7;
-    ctx.strokeStyle = "#795dff";
+    ctx.strokeStyle = "#bdf450";
     draw(e);
   };
   canvas.onpointermove = (e) => {
@@ -456,6 +548,7 @@ $("custom").onclick = () => {
 };
 palette();
 update();
+matchMedia("(max-width:760px)").addEventListener("change", palette);
 function sample() {
   const path = document.querySelector("#tiles .active path");
   const total = path.getTotalLength();
@@ -501,12 +594,12 @@ function cancel() {
 }
 function drawTrack(owner, data, small = false) {
   const lines = L.featureGroup([
-    L.polyline(data.points, { color: "white", weight: small ? 7 : 9 }),
-    L.polyline(data.points, { color: "#7652ff", weight: small ? 4 : 5 }),
+    L.polyline(data.points, { color: "#13201d", weight: small ? 7 : 9 }),
+    L.polyline(data.points, { color: "#c6ff54", weight: small ? 4 : 5 }),
   ]).addTo(owner);
   L.circleMarker(data.points[0], {
     color: "white",
-    fillColor: "#fb7043",
+    fillColor: "#fd874c",
     fillOpacity: 1,
     radius: small ? 5 : 7,
   }).addTo(lines);
@@ -551,7 +644,7 @@ function preview(data, i) {
     maxZoom: 19,
     minZoom: 3,
   });
-  L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(mini);
+  L.control.attribution({ prefix: false, position: "bottomright" }).addTo(mini);
   mini.zoomControl.setPosition("topright");
   const lines = drawTrack(mini, data, true);
   const frame = () =>
@@ -758,10 +851,10 @@ async function generate() {
 function fit() {
   const bottom = document.querySelector("aside").getBoundingClientRect();
   map.fitBounds(track.getBounds(), {
-    paddingTopLeft: [45, 86],
+    paddingTopLeft: mobile() ? [30, 75] : [bottom.right + 45, 100],
     paddingBottomRight: mobile()
       ? [45, innerHeight - bottom.top + 32]
-      : [bottom.width + 55, 52],
+      : [90, 60],
     animate: false,
   });
 }
@@ -781,7 +874,7 @@ function show(data) {
   compare.onclick = null;
   if (route.target) {
     const guide = L.polyline(route.target, {
-      color: "#dc481a",
+      color: "#ff9860",
       weight: 3,
       dashArray: "7 6",
       interactive: false,
